@@ -1,0 +1,32 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "Astrolime tablet-mode voice-first floating input method"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "Astrolime companion settings and setup"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "Astrolime"
+    },
+    {
+      "name": "ime_label",
+      "value": "Astrolime 语音输入"
+    },
+    {
+      "name": "ime_desc",
+      "value": "Tablet-mode voice-first floating input method"
+    },
+    {
+      "name": "subtype_voice_label",
+      "value": "语音输入"
+    },
+    {
+      "name": "mic_reason",
+      "value": "用于按住语音输入按钮进行语音转文字"
+    }
+  ]
+}

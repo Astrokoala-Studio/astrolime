@@ -1,0 +1,75 @@
+name: Build Unsigned HAP
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: build-hap-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  packages: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  CI_IMAGE: ghcr.io/dalongzhuazi/harmonyos-ci:api26r
+
+jobs:
+  build:
+    name: Build Unsigned HAP (API 26)
+    runs-on: ubuntu-latest
+    container:
+      image: ${{ env.CI_IMAGE }}
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Cache hvigor & oh_modules
+        uses: actions/cache@v4
+        with:
+          path: |
+            /root/.hvigor
+            **/oh_modules
+          key: hvigor-${{ runner.os }}-${{ hashFiles('oh-package.json5', 'AppScope/app.json5', 'build-profile.json5') }}
+          restore-keys: |
+            hvigor-${{ runner.os }}-
+
+      - name: Install dependencies (ohpm)
+        run: ohpm install --all
+
+      - name: Build release unsigned HAP
+        run: hvigorw assembleHap --mode module -p product=default -p buildMode=release --no-daemon --stacktrace
+
+      - name: Collect & verify HAP
+        run: |
+          set -euo pipefail
+          VERSION="$(grep -o '"versionName"[[:space:]]*:[[:space:]]*"[^"]*"' AppScope/app.json5 | head -n1 | sed 's/.*"versionName"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/')"
+          mkdir -p dist
+          HAP_SRC="entry/build/default/outputs/default/entry-default-unsigned.hap"
+          HAP_OUT="dist/Astrolime-${VERSION}-unsigned.hap"
+          cp "${HAP_SRC}" "${HAP_OUT}"
+          (cd dist && sha256sum "Astrolime-${VERSION}-unsigned.hap" > SHA256SUMS.txt)
+          ls -lh dist/
+          cat dist/SHA256SUMS.txt
+          unzip -t "${HAP_OUT}" >/dev/null
+
+      - name: Upload unsigned HAP artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Astrolime-unsigned-hap
+          path: |
+            dist/*.hap
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 30

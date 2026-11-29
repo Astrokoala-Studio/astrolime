@@ -1,0 +1,11 @@
+{
+  "subtypes": [
+    {
+      "id": "astro_voice_ime",
+      "label": "$string:subtype_voice_label",
+      "icon": "$media:ime_subtype_icon",
+      "locale": "zh-CN",
+      "mode": "lower"
+    }
+  ]
+}

@@ -1,0 +1,104 @@
+name: Release Unsigned HAP
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v1.0.0)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+  packages: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  CI_IMAGE: ghcr.io/dalongzhuazi/harmonyos-ci:api26r
+
+jobs:
+  build:
+    name: Build Release Unsigned HAP
+    runs-on: ubuntu-latest
+    container:
+      image: ${{ env.CI_IMAGE }}
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install dependencies (ohpm)
+        run: ohpm install --all
+
+      - name: Build release unsigned HAP
+        run: hvigorw assembleHap --mode module -p product=default -p buildMode=release --no-daemon --stacktrace
+
+      - name: Collect & verify HAP
+        run: |
+          set -euo pipefail
+          VERSION="$(grep -o '"versionName"[[:space:]]*:[[:space:]]*"[^"]*"' AppScope/app.json5 | head -n1 | sed 's/.*"versionName"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/')"
+          mkdir -p dist
+          HAP_SRC="entry/build/default/outputs/default/entry-default-unsigned.hap"
+          HAP_OUT="dist/Astrolime-${VERSION}-unsigned.hap"
+          cp "${HAP_SRC}" "${HAP_OUT}"
+          (cd dist && sha256sum "Astrolime-${VERSION}-unsigned.hap" > SHA256SUMS.txt)
+          ls -lh dist/
+          cat dist/SHA256SUMS.txt
+          unzip -t "${HAP_OUT}" >/dev/null
+
+      - name: Upload release artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Astrolime-release-hap
+          path: |
+            dist/*.hap
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 30
+
+  release:
+    name: Publish GitHub Release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download release artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: Astrolime-release-hap
+          path: dist
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          TAG="${INPUT_TAG:-${GITHUB_REF_NAME}}"
+          cat > /tmp/release-notes.md <<'EOF'
+          ## Astrolime 鸿蒙平板悬浮语音输入法
+
+          > **安装提示**：本 Release 附件为 GitHub Actions 自动构建的**未签名 HAP**（`Astrolime-*-unsigned.hap`），零售鸿蒙设备需先签名后安装（详见仓库 README 的 DevEco Studio / `hap-installer` / `auto-installer` 安装指南）。
+          EOF
+
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" dist/*.hap dist/SHA256SUMS.txt --clobber
+          else
+            gh release create "${TAG}" \
+              --title "Astrolime ${TAG}" \
+              --notes-file /tmp/release-notes.md \
+              --generate-notes \
+              dist/*.hap dist/SHA256SUMS.txt
+          fi
