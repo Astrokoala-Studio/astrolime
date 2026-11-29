@@ -1,5 +1,6 @@
 import { abilityAccessCtrl, common } from '@kit.AbilityKit';
 import { inputMethod } from '@kit.IMEKit';
+import { hilog } from '@kit.PerformanceAnalysisKit';
 import { BusinessError, commonEventManager } from '@kit.BasicServicesKit';
 import {
   ImeSettings,
@@ -11,7 +12,7 @@ import {
   publishSettingsChanged,
   saveSettings
 } from '../common/SettingsStore';
-import { ASTROLIME_BUNDLE, ImeOptionItem, queryAvailableOtherImes } from '../common/ImeListHelper';
+import { ImeOptionItem, queryAvailableOtherImes } from '../common/ImeListHelper';
 import { checkMicPermission, SpeechManager } from '../speech/SpeechManager';
 
 type NavTabId = 'overview' | 'appearance' | 'speech' | 'sandbox';
@@ -36,8 +37,8 @@ struct Index {
   @State isWideLayout: boolean = true;
 
   @State micGranted: boolean = false;
-  @State imeEnabled: boolean = false;
-  @State imeActive: boolean = false;
+  @State imeState: inputMethod.EnabledState = inputMethod.EnabledState.DISABLED;
+  @State showGuideImage: boolean = true;
 
   @State engine: SpeechEngineType = 'core_speech';
   @State panelTheme: PanelThemeType = 'immersive';
@@ -74,6 +75,10 @@ struct Index {
     publishSettingsChanged(loaded);
     this.subscribeSettingsRequests();
     this.speechManager = new SpeechManager(loaded);
+    this.refreshSystemStatus().catch(() => {});
+  }
+
+  onPageShow(): void {
     this.refreshSystemStatus().catch(() => {});
   }
 
@@ -174,17 +179,16 @@ struct Index {
   private async refreshSystemStatus(): Promise<void> {
     this.micGranted = checkMicPermission();
     try {
-      const enabledList = await inputMethod.getSetting().getInputMethods(true);
-      this.imeEnabled = enabledList.some((item) => item.name === ASTROLIME_BUNDLE);
+      this.imeState = await inputMethod.getSetting().getInputMethodState();
     } catch (_) {
-      this.imeEnabled = false;
+      this.imeState = inputMethod.EnabledState.DISABLED;
     }
     try {
-      const current = inputMethod.getCurrentInputMethod();
-      this.imeActive = current.name === ASTROLIME_BUNDLE;
-    } catch (_) {
-      this.imeActive = false;
-    }
+      const cur = inputMethod.getCurrentInputMethod();
+      const sub = inputMethod.getCurrentInputMethodSubtype();
+      hilog.info(0x0000, 'AstrolimeUI', 'imeState=%{public}d cur=%{public}s sub=%{public}s',
+        this.imeState, JSON.stringify(cur), JSON.stringify(sub));
+    } catch (_) {}
     try {
       this.availableImes = await queryAvailableOtherImes();
     } catch (_) {
@@ -214,7 +218,7 @@ struct Index {
       bundleName: 'com.huawei.hmos.settings',
       abilityName: 'com.huawei.hmos.settings.MainAbility'
     }).catch((err: BusinessError) => {
-      this.showNotice(`无法打开系统设置 (${err.code ?? -1})，请手动前往系统设置 -> 语言和输入法`);
+      this.showNotice(`无法打开系统设置 (${err.code ?? -1})，请手动前往 设置 → 键盘`);
     });
   }
 
@@ -264,8 +268,12 @@ struct Index {
     this.speechManager?.stop().catch(() => {});
   }
 
+  private isFullExperience(): boolean {
+    return this.imeState === inputMethod.EnabledState.FULL_EXPERIENCE_MODE;
+  }
+
   private isReady(): boolean {
-    return this.micGranted && this.imeEnabled;
+    return this.micGranted && this.isFullExperience();
   }
 
   @Builder
@@ -284,34 +292,259 @@ struct Index {
   }
 
   @Builder
-  private StatusRow(title: string, desc: string, ok: boolean, okText: string, failText: string) {
-    Row({ space: 12 }) {
-      SymbolGlyph(ok ? $r('sys.symbol.checkmark_circle_fill') : $r('sys.symbol.exclamationmark_triangle_fill'))
-        .fontSize(20)
-        .fontColor([ok ? '#22C55E' : '#F59E0B'])
+  private OverviewTab() {
+    Column({ space: 18 }) {
+      this.SectionTitle('概览与权限', '只需完成以下两步配置，即可在平板模式下使用悬浮语音输入')
 
-      Column({ space: 2 }) {
-        Text(title)
-          .fontSize(14)
-          .fontWeight(FontWeight.Medium)
-          .fontColor('#F1F5F9')
-        Text(desc)
-          .fontSize(12)
-          .fontColor('#64748B')
+      // Hero Readiness Card
+      Row({ space: 16 }) {
+        Image($r('app.media.startIcon'))
+          .width(52)
+          .height(52)
+          .borderRadius(13)
+
+        Column({ space: 4 }) {
+          Row({ space: 8 }) {
+          Text(
+            this.isReady()
+              ? 'Astrolime 已准备就绪'
+              : '完成以下两步即可启用'
+          )
+              .fontSize(16)
+              .fontWeight(FontWeight.Bold)
+              .fontColor('#F8FAFC')
+            Text(this.isReady() ? 'READY' : '2 STEPS')
+              .fontSize(10)
+              .fontWeight(FontWeight.Bold)
+              .fontColor(this.isReady() ? '#BEF264' : '#FCD34D')
+              .padding({ left: 7, right: 7, top: 2, bottom: 2 })
+              .backgroundColor(this.isReady() ? '#1EA3E635' : '#1EF59E0B')
+              .borderRadius(6)
+          }
+
+          Text(
+            this.isReady()
+              ? '麦克风权限与完整体验模式均已开启，平板触控模式下点击任意输入框即可呼出悬浮语音面板。'
+              : '授予麦克风录音权限，并在「设置 → 键盘」中启用 Astrolime 并开启「完整体验模式」。'
+          )
+            .fontSize(12)
+            .fontColor('#94A3B8')
+            .lineHeight(18)
+        }
+        .layoutWeight(1)
+        .alignItems(HorizontalAlign.Start)
       }
-      .layoutWeight(1)
-      .alignItems(HorizontalAlign.Start)
+      .width('100%')
+      .padding(18)
+      .backgroundColor('#121723')
+      .border({ width: 1, color: '#1E2738' })
+      .borderRadius(16)
 
-      Text(ok ? okText : failText)
-        .fontSize(12)
-        .fontWeight(FontWeight.Medium)
-        .fontColor(ok ? '#4ADE80' : '#FBBF24')
-        .padding({ left: 10, right: 10, top: 4, bottom: 4 })
-        .backgroundColor(ok ? '#1622C55E' : '#1AF59E0B')
+      // 2-Step Checklist Card
+      Column({ space: 14 }) {
+        // Step 1: Microphone Permission
+        Row({ space: 12 }) {
+          Stack({ alignContent: Alignment.Center }) {
+            if (this.micGranted) {
+              SymbolGlyph($r('sys.symbol.checkmark_circle_fill'))
+                .fontSize(22)
+                .fontColor(['#22C55E'])
+            } else {
+              Text('1')
+                .fontSize(12)
+                .fontWeight(FontWeight.Bold)
+                .fontColor('#60A5FA')
+            }
+          }
+          .width(26)
+          .height(26)
+          .borderRadius(13)
+          .backgroundColor(this.micGranted ? Color.Transparent : '#16243C')
+          .border({
+            width: this.micGranted ? 0 : 1,
+            color: this.micGranted ? Color.Transparent : '#284570'
+          })
+
+          Column({ space: 3 }) {
+            Row({ space: 8 }) {
+              Text('开启麦克风录音权限')
+                .fontSize(14)
+                .fontWeight(FontWeight.Medium)
+                .fontColor('#F1F5F9')
+              Text(this.micGranted ? '已授权' : '未授权')
+                .fontSize(11)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.micGranted ? '#4ADE80' : '#FBBF24')
+                .padding({ left: 8, right: 8, top: 2, bottom: 2 })
+                .backgroundColor(this.micGranted ? '#1622C55E' : '#1AF59E0B')
+                .borderRadius(10)
+            }
+            Text('用于端侧 Core Speech Kit 与云端 Whisper 实时语音采集')
+              .fontSize(12)
+              .fontColor('#64748B')
+              .lineHeight(17)
+          }
+          .layoutWeight(1)
+          .alignItems(HorizontalAlign.Start)
+
+          if (!this.micGranted) {
+            Button('申请麦克风权限')
+              .type(ButtonType.Normal)
+              .height(34)
+              .padding({ left: 14, right: 14 })
+              .fontSize(12)
+              .fontWeight(FontWeight.Medium)
+              .fontColor('#FFFFFF')
+              .backgroundColor('#0A84FF')
+              .borderRadius(9)
+              .onClick(() => {
+                this.requestMicPermission();
+              })
+          }
+        }
+        .width('100%')
+        .alignItems(VerticalAlign.Center)
+
+        Row().width('100%').height(0.5).backgroundColor('#1E2738')
+
+        // Step 2: Enable Astrolime + Full Experience Mode
+        Row({ space: 12 }) {
+          Stack({ alignContent: Alignment.Center }) {
+            if (this.isFullExperience()) {
+              SymbolGlyph($r('sys.symbol.checkmark_circle_fill'))
+                .fontSize(22)
+                .fontColor(['#22C55E'])
+            } else {
+              Text('2')
+                .fontSize(12)
+                .fontWeight(FontWeight.Bold)
+                .fontColor('#60A5FA')
+            }
+          }
+          .width(26)
+          .height(26)
+          .borderRadius(13)
+          .backgroundColor(this.isFullExperience() ? Color.Transparent : '#16243C')
+          .border({
+            width: this.isFullExperience() ? 0 : 1,
+            color: this.isFullExperience() ? Color.Transparent : '#284570'
+          })
+
+          Column({ space: 3 }) {
+            Row({ space: 8 }) {
+              Text('启用 Astrolime 并开启「完整体验模式」')
+                .fontSize(14)
+                .fontWeight(FontWeight.Medium)
+                .fontColor('#F1F5F9')
+              Text(
+                this.isFullExperience()
+                  ? '已开启完整体验'
+                  : (this.imeState === inputMethod.EnabledState.BASIC_MODE ? '当前为基础模式' : '未启用')
+              )
+                .fontSize(11)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.isFullExperience() ? '#4ADE80' : '#FBBF24')
+                .padding({ left: 8, right: 8, top: 2, bottom: 2 })
+                .backgroundColor(this.isFullExperience() ? '#1622C55E' : '#1AF59E0B')
+                .borderRadius(10)
+            }
+            Text('打开「设置 → 键盘」，在「启用输入法」中点击「Astrolime 语音输入」并开启「完整体验模式」（否则系统会拦截麦克风与网络请求）。')
+              .fontSize(12)
+              .fontColor('#64748B')
+              .lineHeight(18)
+          }
+          .layoutWeight(1)
+          .alignItems(HorizontalAlign.Start)
+
+          Button('打开系统设置')
+            .type(ButtonType.Normal)
+            .height(34)
+            .padding({ left: 14, right: 14 })
+            .fontSize(12)
+            .fontWeight(FontWeight.Medium)
+            .fontColor('#F8FAFC')
+            .backgroundColor(this.micGranted && !this.isFullExperience() ? '#0A84FF' : '#1E293B')
+            .border({
+              width: 1,
+              color: this.micGranted && !this.isFullExperience() ? '#0A84FF' : '#334155'
+            })
+            .borderRadius(9)
+            .onClick(() => {
+              this.openSystemSettings();
+            })
+        }
+        .width('100%')
+        .alignItems(VerticalAlign.Center)
+
+        // Visual Settings Guide
+        Column({ space: 8 }) {
+          Row() {
+            Text('设置路径示意图（设置 → 键盘 → Astrolime 语音输入）')
+              .fontSize(12)
+              .fontColor('#94A3B8')
+              .layoutWeight(1)
+            Text(this.showGuideImage ? '收起' : '展开')
+              .fontSize(12)
+              .fontColor('#60A5FA')
+              .padding({ left: 8, right: 4, top: 2, bottom: 2 })
+              .onClick(() => {
+                this.showGuideImage = !this.showGuideImage;
+              })
+          }
+          .width('100%')
+
+          if (this.showGuideImage) {
+            Image($r('app.media.settings_keyboard_guide'))
+              .width('100%')
+              .constraintSize({ maxHeight: 190 })
+              .objectFit(ImageFit.Contain)
+              .borderRadius(10)
+              .border({ width: 1, color: '#273449' })
+          }
+        }
+        .width('100%')
+        .padding(12)
+        .backgroundColor('#0E131E')
+        .border({ width: 1, color: '#1E2738' })
         .borderRadius(12)
+
+        Row().width('100%').height(0.5).backgroundColor('#1E2738')
+
+        Row() {
+          Blank().layoutWeight(1)
+          Button() {
+            Row({ space: 6 }) {
+              SymbolGlyph($r('sys.symbol.arrow_clockwise'))
+                .fontSize(13)
+                .fontColor(['#CBD5E1'])
+              Text('刷新权限与模式状态')
+                .fontSize(12)
+                .fontColor('#CBD5E1')
+            }
+          }
+          .type(ButtonType.Normal)
+          .height(32)
+          .padding({ left: 12, right: 12 })
+          .backgroundColor('#182032')
+          .border({ width: 1, color: '#273449' })
+          .borderRadius(8)
+          .onClick(() => {
+            this.refreshSystemStatus().then(() => {
+              this.showNotice('权限与体验模式状态已刷新');
+            }).catch(() => {});
+          })
+        }
+        .width('100%')
+      }
+      .width('100%')
+      .padding(18)
+      .backgroundColor('#121723')
+      .border({ width: 1, color: '#1E2738' })
+      .borderRadius(16)
+      .alignItems(HorizontalAlign.Start)
     }
     .width('100%')
-    .padding({ top: 12, bottom: 12 })
+    .alignItems(HorizontalAlign.Start)
   }
 
   @Builder
@@ -473,168 +706,6 @@ struct Index {
     .backgroundColor('#0E131E')
     .border({ width: 1, color: '#1E2738' })
     .borderRadius(12)
-  }
-
-  @Builder
-  private OverviewTab() {
-    Column({ space: 18 }) {
-      this.SectionTitle('概览与权限', '确认系统输入法启用状态、完整体验模式及麦克风授权')
-
-      // Hero Readiness Card
-      Row({ space: 16 }) {
-        Image($r('app.media.startIcon'))
-          .width(52)
-          .height(52)
-          .borderRadius(13)
-
-        Column({ space: 4 }) {
-          Row({ space: 8 }) {
-            Text(this.isReady() ? 'Astrolime 已准备就绪' : '需要完成系统激活')
-              .fontSize(16)
-              .fontWeight(FontWeight.Bold)
-              .fontColor('#F8FAFC')
-            Text(this.isReady() ? 'READY' : 'SETUP')
-              .fontSize(10)
-              .fontWeight(FontWeight.Bold)
-              .fontColor(this.isReady() ? '#BEF264' : '#FCD34D')
-              .padding({ left: 7, right: 7, top: 2, bottom: 2 })
-              .backgroundColor(this.isReady() ? '#1EA3E635' : '#1EF59E0B')
-              .borderRadius(6)
-          }
-
-          Text(
-            this.isReady()
-              ? '平板触控模式下点击任意输入框即可呼出悬浮语音面板，支持按住说话与左滑智能删除。'
-              : '请在系统设置中启用 Astrolime 并授予麦克风权限，同时开启「完整体验模式」。'
-          )
-            .fontSize(12)
-            .fontColor('#94A3B8')
-            .lineHeight(18)
-        }
-        .layoutWeight(1)
-        .alignItems(HorizontalAlign.Start)
-      }
-      .width('100%')
-      .padding(18)
-      .backgroundColor('#121723')
-      .border({ width: 1, color: '#1E2738' })
-      .borderRadius(16)
-
-      // System Checklist Card
-      Column() {
-        this.StatusRow(
-          '麦克风录音权限',
-          '用于端侧 Core Speech Kit 与云端 Whisper 实时语音采集',
-          this.micGranted,
-          '已授权',
-          '未授权'
-        )
-        Row().width('100%').height(0.5).backgroundColor('#1E2738')
-        this.StatusRow(
-          '系统输入法已启用',
-          '在「系统设置 → 系统和更新 → 语言和输入法」中开启 Astrolime',
-          this.imeEnabled,
-          '已启用',
-          '未启用'
-        )
-        Row().width('100%').height(0.5).backgroundColor('#1E2738')
-        this.StatusRow(
-          '当前默认输入法',
-          '可在此切换或通过状态栏输入法图标选择 Astrolime',
-          this.imeActive,
-          '已激活',
-          '其他输入法'
-        )
-
-        Row({ space: 10 }) {
-          if (!this.micGranted) {
-            Button('申请麦克风权限')
-              .type(ButtonType.Normal)
-              .height(38)
-              .fontSize(13)
-              .fontWeight(FontWeight.Medium)
-              .fontColor('#FFFFFF')
-              .backgroundColor('#0A84FF')
-              .borderRadius(10)
-              .onClick(() => {
-                this.requestMicPermission();
-              })
-          }
-
-          Button('打开系统输入法设置')
-            .type(ButtonType.Normal)
-            .height(38)
-            .fontSize(13)
-            .fontWeight(FontWeight.Medium)
-            .fontColor('#F8FAFC')
-            .backgroundColor(this.micGranted ? '#0A84FF' : '#1E293B')
-            .border({ width: 1, color: this.micGranted ? '#0A84FF' : '#334155' })
-            .borderRadius(10)
-            .onClick(() => {
-              this.openSystemSettings();
-            })
-
-          Button() {
-            Row({ space: 6 }) {
-              SymbolGlyph($r('sys.symbol.arrow_clockwise'))
-                .fontSize(14)
-                .fontColor(['#CBD5E1'])
-              Text('刷新状态')
-                .fontSize(13)
-                .fontColor('#CBD5E1')
-            }
-          }
-          .type(ButtonType.Normal)
-          .height(38)
-          .padding({ left: 14, right: 14 })
-          .backgroundColor('#182032')
-          .border({ width: 1, color: '#273449' })
-          .borderRadius(10)
-          .onClick(() => {
-            this.refreshSystemStatus().then(() => {
-              this.showNotice('系统状态已刷新');
-            }).catch(() => {});
-          })
-        }
-        .width('100%')
-        .margin({ top: 10 })
-      }
-      .width('100%')
-      .padding({ left: 18, right: 18, top: 8, bottom: 18 })
-      .backgroundColor('#121723')
-      .border({ width: 1, color: '#1E2738' })
-      .borderRadius(16)
-      .alignItems(HorizontalAlign.Start)
-
-      // Full Experience Mode Guide
-      Row({ space: 12 }) {
-        SymbolGlyph($r('sys.symbol.info_circle'))
-          .fontSize(18)
-          .fontColor(['#60A5FA'])
-          .margin({ top: 2 })
-
-        Column({ space: 4 }) {
-          Text('务必开启「完整体验模式」')
-            .fontSize(13)
-            .fontWeight(FontWeight.Medium)
-            .fontColor('#E2E8F0')
-          Text('HarmonyOS 输入法默认运行在隔离的「基础模式」，会拦截麦克风与网络请求。启用 Astrolime 后请在同一设置页为其打开「完整体验模式」。')
-            .fontSize(12)
-            .fontColor('#94A3B8')
-            .lineHeight(18)
-        }
-        .layoutWeight(1)
-        .alignItems(HorizontalAlign.Start)
-      }
-      .width('100%')
-      .padding(16)
-      .backgroundColor('#0F172A')
-      .border({ width: 1, color: '#1E3A5F' })
-      .borderRadius(14)
-      .alignItems(VerticalAlign.Top)
-    }
-    .width('100%')
-    .alignItems(HorizontalAlign.Start)
   }
 
   @Builder
@@ -931,6 +1002,8 @@ struct Index {
               .height(40)
               .fontSize(13)
               .fontColor('#F8FAFC')
+              .placeholderColor('#8B9BB4')
+              .caretColor('#38BDF8')
               .backgroundColor('#0B101B')
               .border({ width: 1, color: '#1E2738' })
               .borderRadius(10)
@@ -946,6 +1019,8 @@ struct Index {
               .height(40)
               .fontSize(13)
               .fontColor('#F8FAFC')
+              .placeholderColor('#8B9BB4')
+              .caretColor('#38BDF8')
               .backgroundColor('#0B101B')
               .border({ width: 1, color: '#1E2738' })
               .borderRadius(10)
@@ -961,6 +1036,8 @@ struct Index {
                 .height(40)
                 .fontSize(13)
                 .fontColor('#F8FAFC')
+                .placeholderColor('#8B9BB4')
+                .caretColor('#38BDF8')
                 .backgroundColor('#0B101B')
                 .border({ width: 1, color: '#1E2738' })
                 .borderRadius(10)
@@ -975,6 +1052,8 @@ struct Index {
                 .height(40)
                 .fontSize(13)
                 .fontColor('#F8FAFC')
+                .placeholderColor('#8B9BB4')
+                .caretColor('#38BDF8')
                 .backgroundColor('#0B101B')
                 .border({ width: 1, color: '#1E2738' })
                 .borderRadius(10)
@@ -990,6 +1069,8 @@ struct Index {
               .height(40)
               .fontSize(13)
               .fontColor('#F8FAFC')
+              .placeholderColor('#8B9BB4')
+              .caretColor('#38BDF8')
               .backgroundColor('#0B101B')
               .border({ width: 1, color: '#1E2738' })
               .borderRadius(10)
@@ -1103,6 +1184,9 @@ struct Index {
           .height(44)
           .fontSize(14)
           .fontColor('#F8FAFC')
+          .placeholderColor('#8B9BB4')
+          .placeholderFont({ size: 14 })
+          .caretColor('#38BDF8')
           .backgroundColor('#0B101B')
           .border({ width: 1, color: '#1E2738' })
           .borderRadius(12)
@@ -1137,6 +1221,9 @@ struct Index {
           .height(150)
           .fontSize(14)
           .fontColor('#F8FAFC')
+          .placeholderColor('#8B9BB4')
+          .placeholderFont({ size: 14 })
+          .caretColor('#38BDF8')
           .backgroundColor('#0B101B')
           .border({ width: 1, color: '#1E2738' })
           .borderRadius(12)
@@ -1226,7 +1313,7 @@ struct Index {
             .width(8)
             .height(8)
             .fill(this.isReady() ? '#22C55E' : '#F59E0B')
-          Text(this.isReady() ? '输入法已就绪' : '待完成激活')
+          Text(this.isReady() ? '已就绪 · 完整体验' : (this.micGranted ? '待开启完整体验' : '待授权麦克风'))
             .fontSize(12)
             .fontColor('#CBD5E1')
             .layoutWeight(1)
@@ -1255,7 +1342,7 @@ struct Index {
     }
     .width(224)
     .height('100%')
-    .padding(16)
+    .padding({ left: 16, right: 16, top: 20, bottom: 16 })
     .backgroundColor('#0D111B')
     .border({ width: { right: 1 }, color: '#1A2232' })
   }
@@ -1265,11 +1352,11 @@ struct Index {
     Column({ space: 10 }) {
       Row({ space: 10 }) {
         Image($r('app.media.startIcon'))
-          .width(34)
-          .height(34)
-          .borderRadius(9)
+          .width(30)
+          .height(30)
+          .borderRadius(8)
         Text('Astrolime')
-          .fontSize(17)
+          .fontSize(16)
           .fontWeight(FontWeight.Bold)
           .fontColor('#F8FAFC')
         Text('v1.0.0')
@@ -1279,14 +1366,10 @@ struct Index {
           .backgroundColor('#1EA3E635')
           .borderRadius(6)
         Blank().layoutWeight(1)
-        SymbolGlyph($r('sys.symbol.arrow_clockwise'))
-          .fontSize(16)
-          .fontColor(['#94A3B8'])
-          .onClick(() => {
-            this.refreshSystemStatus().catch(() => {});
-          })
       }
       .width('100%')
+      .height(44)
+      .padding({ right: 132 })
 
       Row({ space: 6 }) {
         ForEach(NAV_TABS, (tab: NavTabItem) => {
@@ -1307,50 +1390,64 @@ struct Index {
       .width('100%')
     }
     .width('100%')
-    .padding({ left: 16, right: 16, top: 12, bottom: 12 })
+    .padding({ left: 16, right: 16, top: 0, bottom: 12 })
     .backgroundColor('#0D111B')
     .border({ width: { bottom: 1 }, color: '#1A2232' })
   }
 
   @Builder
   private DetailContent() {
-    Scroll() {
-      Column({ space: 16 }) {
-        if (this.statusNotice.length > 0) {
-          Row({ space: 8 }) {
-            SymbolGlyph($r('sys.symbol.checkmark_circle_fill'))
-              .fontSize(16)
-              .fontColor(['#60A5FA'])
-            Text(this.statusNotice)
-              .fontSize(13)
-              .fontColor('#DBEAFE')
-              .layoutWeight(1)
-          }
-          .width('100%')
-          .padding({ left: 14, right: 14, top: 10, bottom: 10 })
-          .backgroundColor('#172554')
-          .border({ width: 1, color: '#1D4ED8' })
-          .borderRadius(12)
+    Column() {
+      if (this.isWideLayout) {
+        // Seamless 44 vp top drag strip reserving right space for native window controls
+        Row() {
+          Blank().layoutWeight(1)
         }
-
-        if (this.activeTab === 'overview') {
-          this.OverviewTab()
-        } else if (this.activeTab === 'appearance') {
-          this.AppearanceTab()
-        } else if (this.activeTab === 'speech') {
-          this.SpeechTab()
-        } else {
-          this.SandboxTab()
-        }
+        .width('100%')
+        .height(44)
+        .padding({ left: 24, right: 140 })
       }
+
+      Scroll() {
+        Column({ space: 16 }) {
+          if (this.statusNotice.length > 0) {
+            Row({ space: 8 }) {
+              SymbolGlyph($r('sys.symbol.checkmark_circle_fill'))
+                .fontSize(16)
+                .fontColor(['#60A5FA'])
+              Text(this.statusNotice)
+                .fontSize(13)
+                .fontColor('#DBEAFE')
+                .layoutWeight(1)
+            }
+            .width('100%')
+            .padding({ left: 14, right: 14, top: 10, bottom: 10 })
+            .backgroundColor('#172554')
+            .border({ width: 1, color: '#1D4ED8' })
+            .borderRadius(12)
+          }
+
+          if (this.activeTab === 'overview') {
+            this.OverviewTab()
+          } else if (this.activeTab === 'appearance') {
+            this.AppearanceTab()
+          } else if (this.activeTab === 'speech') {
+            this.SpeechTab()
+          } else {
+            this.SandboxTab()
+          }
+        }
+        .width('100%')
+        .constraintSize({ maxWidth: 740 })
+        .padding({ left: 24, right: 24, top: this.isWideLayout ? 8 : 20, bottom: 24 })
+        .alignItems(HorizontalAlign.Start)
+      }
+      .layoutWeight(1)
       .width('100%')
-      .constraintSize({ maxWidth: 740 })
-      .padding(24)
-      .alignItems(HorizontalAlign.Start)
+      .align(Alignment.TopStart)
     }
     .layoutWeight(1)
     .height('100%')
-    .align(Alignment.TopStart)
   }
 
   build() {
