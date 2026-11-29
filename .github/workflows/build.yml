@@ -19,15 +19,12 @@ defaults:
   run:
     shell: bash
 
-env:
-  CI_IMAGE: ghcr.io/dalongzhuazi/harmonyos-ci:api26r
-
 jobs:
   build:
     name: Build Unsigned HAP (API 26)
     runs-on: ubuntu-latest
     container:
-      image: ${{ env.CI_IMAGE }}
+      image: ghcr.io/dalongzhuazi/harmonyos-ci:api26r
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
