@@ -3,7 +3,7 @@
 [![Release](https://img.shields.io/github/v/release/Astrokoala-Studio/astrolime?label=Release)](https://github.com/Astrokoala-Studio/astrolime/releases/latest)
 [![Build](https://img.shields.io/github/actions/workflow/status/Astrokoala-Studio/astrolime/build.yml?branch=main&label=CI)](https://github.com/Astrokoala-Studio/astrolime/actions/workflows/build.yml)
 [![HarmonyOS](https://img.shields.io/badge/HarmonyOS-API%2026%20(2in1)-0A84FF)](https://developer.huawei.com)
-[![License: MIT](https://img.shields.io/badge/License-MIT-A3E635)](LICENSE)
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-8A2BE2)](LICENSE)
 
 **专为华为 MateBook Fold 及鸿蒙二合一电脑（`2in1`）平板触控模式打造的液态玻璃悬浮语音输入法。**
 
@@ -172,4 +172,4 @@ git push origin v1.0.0
 
 ## 开源协议
 
-本项目基于 [MIT License](LICENSE) 开源。
+本项目采用 [MITNC-1.0 License](LICENSE) 开源。

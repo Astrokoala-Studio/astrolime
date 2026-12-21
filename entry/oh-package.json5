@@ -4,7 +4,7 @@
   "description": "AstroIME HarmonyOS PC entry module.",
   "main": "",
   "author": "astrolime",
-  "license": "MIT",
+  "license": "MITNC-1.0",
   "dependencies": {},
   "devDependencies": {},
   "dynamicDependencies": {}
