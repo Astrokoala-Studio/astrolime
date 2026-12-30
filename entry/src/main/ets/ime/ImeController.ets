@@ -122,7 +122,7 @@ export class ImeController {
     this.speechManager = new SpeechManager(this.settings);
 
     this.refreshDisplayMetrics();
-    this.refreshEnvironmentState();
+    this.refreshPermissionAndSecurityState();
     this.subscribeSettingsEvent();
     publishSettingsRequest();
 
@@ -272,6 +272,10 @@ export class ImeController {
       this.applySettings(loadSettings(this.context), 'file');
       publishSettingsRequest();
     }
+    this.refreshPermissionAndSecurityState();
+  }
+
+  private refreshPermissionAndSecurityState(): void {
     AppStorage.setOrCreate<boolean>(KEY_IME_MIC_GRANTED, checkMicPermission());
 
     if (this.imeAbility) {
